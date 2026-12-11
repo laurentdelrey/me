@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { accessCode, authorized } from "../../../../lib/darkroom-auth";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -9,15 +9,10 @@ function fail(message: string, status: number) {
 }
 export async function POST(request: Request) {
   const key = process.env.OPENAI_API_KEY;
-  const access = process.env.DARKROOM_ACCESS_CODE;
-  if (!key || !access || access.length < 16) {
-    return fail("Generative fill is not configured. Set OPENAI_API_KEY and DARKROOM_ACCESS_CODE (at least 16 characters) on the server.", 503);
-  }
-  const given = Buffer.from(request.headers.get("X-Darkroom-Access") || "");
-  const expected = Buffer.from(access);
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-    return fail("Incorrect Darkroom access code.", 401);
-  }
+  if (!accessCode() || !key) return fail("Generative fill is not configured.", 503);
+  if (!authorized(request)) return fail("Unlock Darkroom to use generative fill.", 401);
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) return fail("Invalid request origin.", 403);
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 4_000_000) return fail("Image request is too large.", 413);
   try {
