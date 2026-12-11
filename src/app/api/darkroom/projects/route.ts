@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { get, put, list, head, BlobPreconditionFailedError } from "@vercel/blob-darkroom";
+import { getVercelOidcToken } from "@vercel/oidc";
 import { authorized } from "../../../../lib/darkroom-auth";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -10,15 +11,15 @@ const validId=(v:unknown):v is string=>typeof v==="string"&&/^[a-zA-Z0-9_-]{1,80
 const validHash=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const prefix="darkroom/v1/", CHUNK=2*1024*1024, MAX_CHUNKS=1024;
 type Manifest={id:string;name:string;modified:number;count:number;ratio:number;thumbs:string[];chunks:string[];bytes:number;syncId:string;deleted?:boolean};
-function config(){const storeId=process.env.BLOB_STORE_ID;const dedicated=process.env.DARKROOM_BLOB_READ_WRITE_TOKEN||process.env.DARKROOM_READ_WRITE_TOKEN;if(storeId==="store_00xP4qIAxBgO0TL3"||storeId==="00xP4qIAxBgO0TL3")return {storeId};if(dedicated)return {token:dedicated};return null}
+async function config(){const storeId=process.env.BLOB_STORE_ID;const expected="store_00xP4qIAxBgO0TL3";if(storeId===expected||storeId===expected.slice(6)){const oidcToken=await getVercelOidcToken();if(!oidcToken)throw Error("Vercel OIDC unavailable");return {storeId,oidcToken}}const dedicated=process.env.DARKROOM_BLOB_READ_WRITE_TOKEN||process.env.DARKROOM_READ_WRITE_TOKEN;if(dedicated)return {token:dedicated};return null}
 function manifestPath(id:string){return prefix+"projects/"+id+".json"}
 function chunkPath(id:string,hash:string){return prefix+"chunks/"+id+"/"+hash}
-async function readManifest(path:string,auth:{storeId?:string;token?:string}){const r=await get(path,{access:"private",...auth,useCache:false});if(!r||r.statusCode!==200||!r.stream)return null;const m=await new Response(r.stream).json() as Manifest;return {...m,version:r.blob.etag}}
+async function readManifest(path:string,auth:{storeId?:string;oidcToken?:string;token?:string}){const r=await get(path,{access:"private",...auth,useCache:false});if(!r||r.statusCode!==200||!r.stream)return null;const m=await new Response(r.stream).json() as Manifest;return {...m,version:r.blob.etag}}
 async function handle(r:Request){
  if(!authorized(r))return json({error:"Unlock Darkroom."},401);
  const origin=r.headers.get("origin");if(origin&&origin!==new URL(r.url).origin)return json({error:"Invalid origin."},403);
- const auth=config();if(!auth)return json({error:"Private cloud storage is not configured."},503);
  try{
+ const auth=await config();if(!auth)return json({error:"Private cloud storage is not configured."},503);
  const u=new URL(r.url),op=u.searchParams.get("op")||"list",id=u.searchParams.get("id"),hash=u.searchParams.get("hash");
  if(r.method==="GET"&&op==="list"){
   const page=u.searchParams.get("page")||undefined;
