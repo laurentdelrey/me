@@ -22,6 +22,7 @@
     "@types/mapbox-gl": "^3.4.1",
     "@types/three": "^0.185.4",
     "@vercel/blob": "^2.3.3",
+    "@vercel/blob-darkroom": "npm:@vercel/blob@2.9.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "fancy-components": "^0.0.23",
