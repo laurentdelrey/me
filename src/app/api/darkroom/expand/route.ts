@@ -39,7 +39,8 @@ export async function POST(request: Request) {
     form.append("output_format", "jpeg");
     form.append("output_compression", "85");
     form.append("n", "1");
-    form.append("prompt", "Outpaint this photograph only into the transparent areas of the edit mask. Continue the existing scene naturally across the boundaries. Match the camera perspective, lighting direction, shadows, backdrop color, texture, film grain and photographic style exactly. Keep all visible objects in their original positions and scale. Do not add new subjects, text, decorations, borders or objects. Do not recompose, zoom, rotate, or change the photograph. Fill all missing canvas pixels seamlessly.");
+    const guidance = String(data.get("prompt") || "").trim().slice(0, 1200);
+    form.append("prompt", "Extend this photograph into the missing canvas, including a narrow overlap in the mask so the boundary joins seamlessly. Continue any objects or architectural lines that cross the boundary. Match the camera perspective, lighting direction, shadows, backdrop color, texture, film grain and photographic style. Preserve existing subjects, geometry and scale; do not recompose, zoom or rotate the supplied image. " + (guidance ? "Additional direction for the generated areas: " + guidance : "Do not introduce unrelated objects or subjects.") + " Fill the entire missing canvas with coherent photographic detail, not a flat placeholder or border.");
     const upstream = await fetch("https://api.openai.com/v1/images/edits", {
       method: "POST", headers: { Authorization: "Bearer " + key }, body: form,
       signal: AbortSignal.timeout(270_000),
