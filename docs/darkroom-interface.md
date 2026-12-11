@@ -13,12 +13,10 @@ Darkroom is a precision photo workspace, not a dashboard. Photos are the primary
 - Keep destructive actions explicit, local to their object, and undoable where possible.
 
 ## Motion
-- Immediate: dragging sliders/crop, selecting images, keyboard commands, selection outlines. Never tween the value of a precision editing control.
-- 90–100ms: button press and quiet hover feedback; no layout shifts, floating cards, or bouncing.
-- 140ms: anchored menus and disclosure chevrons. Popovers enter from their trigger with a subtle opacity/scale transition.
-- 160ms: occasional view or modal entrances. Small translation or near-unity scale, no overshoot. Easing: cubic-bezier(.2,.75,.25,1).
-- Avoid animated layout properties on frequent interactions; keep state changes interruptible. Honor reduced motion.
-- Use actual status, disabled states, and focus indicators in addition to animation. Do not make the user wait for a transition to finish.
+- Use continuous, retargetable damped springs for tactile presses and release, retaining velocity when a target changes. Scale buttons to 0.94, thumbnails to 0.945, project covers to 0.97; return to rest with restrained overshoot. A small hover scale (1.012) is reserved for project covers.
+- Use an anchored spring-like selection pill, menu entrances, spring-driven layer disclosure and thumbnail reflow, and a subtle spring modal entrance with a short scale-out dismissal.
+- Keep slider values and crop dragging directly coupled to the pointer. Do not animate edited image values or block interactions while a spring settles.
+- Honor reduced motion, retain accessible focus/pressed/disabled states, and test interruption and rapid reversal in a real browser.
 
 ## Release check
 Use a real Chromium or Safari browser at desktop and narrow widths. Verify long project names, selected/hovered thumbnails, keyboard focus, disabled states, removal and undo, copy/paste, project save/reopen, actual center alignment and absence of clipped controls. Capture screenshots of the actual app, not fabricated UI renders. Record interactions where feasible. Do not claim a backend or browser workflow has passed unless it was actually exercised.
