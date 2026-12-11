@@ -10,30 +10,30 @@ const validId=(v:unknown):v is string=>typeof v==="string"&&/^[a-zA-Z0-9_-]{1,80
 const validHash=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const prefix="darkroom/v1/", CHUNK=2*1024*1024, MAX_CHUNKS=1024;
 type Manifest={id:string;name:string;modified:number;count:number;ratio:number;thumbs:string[];chunks:string[];bytes:number;syncId:string;deleted?:boolean};
-function config(){return process.env.DARKROOM_BLOB_READ_WRITE_TOKEN||process.env.DARKROOM_READ_WRITE_TOKEN||null}
+function config(){const storeId=process.env.BLOB_STORE_ID;const dedicated=process.env.DARKROOM_BLOB_READ_WRITE_TOKEN||process.env.DARKROOM_READ_WRITE_TOKEN;if(storeId==="store_00xP4qIAxBgO0TL3"||storeId==="00xP4qIAxBgO0TL3")return {storeId};if(dedicated)return {token:dedicated};return null}
 function manifestPath(id:string){return prefix+"projects/"+id+".json"}
 function chunkPath(id:string,hash:string){return prefix+"chunks/"+id+"/"+hash}
-async function readManifest(path:string,token:string){const r=await get(path,{access:"private",token,useCache:false});if(!r||r.statusCode!==200||!r.stream)return null;const m=await new Response(r.stream).json() as Manifest;return {...m,version:r.blob.etag}}
+async function readManifest(path:string,auth:{storeId?:string;token?:string}){const r=await get(path,{access:"private",...auth,useCache:false});if(!r||r.statusCode!==200||!r.stream)return null;const m=await new Response(r.stream).json() as Manifest;return {...m,version:r.blob.etag}}
 async function handle(r:Request){
  if(!authorized(r))return json({error:"Unlock Darkroom."},401);
  const origin=r.headers.get("origin");if(origin&&origin!==new URL(r.url).origin)return json({error:"Invalid origin."},403);
- const token=config();if(!token)return json({error:"Private cloud storage is not configured."},503);
+ const auth=config();if(!auth)return json({error:"Private cloud storage is not configured."},503);
  try{
  const u=new URL(r.url),op=u.searchParams.get("op")||"list",id=u.searchParams.get("id"),hash=u.searchParams.get("hash");
  if(r.method==="GET"&&op==="list"){
   const page=u.searchParams.get("page")||undefined;
-  const result=await list({prefix:prefix+"projects/",token,limit:20,cursor:page});
-  const projects=await Promise.all(result.blobs.map(b=>readManifest(b.pathname,token)));
+  const result=await list({prefix:prefix+"projects/",...auth,limit:20,cursor:page});
+  const projects=await Promise.all(result.blobs.map(b=>readManifest(b.pathname,auth)));
   return json({projects:projects.filter(Boolean),next:result.hasMore?result.cursor:null});
  }
  if(!validId(id))return json({error:"Invalid project ID."},400);
  if(op==="chunk"&&validHash(hash)){
   const path=chunkPath(id,hash);
-  if(r.method==="GET"){const res=await get(path,{access:"private",token});if(!res||res.statusCode!==200||!res.stream)return json({error:"Project data unavailable."},404);return new Response(res.stream,{headers:{...headers,"Content-Type":"application/octet-stream"}})}
+  if(r.method==="GET"){const res=await get(path,{access:"private",...auth});if(!res||res.statusCode!==200||!res.stream)return json({error:"Project data unavailable."},404);return new Response(res.stream,{headers:{...headers,"Content-Type":"application/octet-stream"}})}
   if(r.method==="PUT"){
    if(Number(r.headers.get("content-length")||0)>CHUNK)return json({error:"Chunk too large."},413);
    const bytes=await r.arrayBuffer();if(!bytes.byteLength||bytes.byteLength>CHUNK||createHash("sha256").update(Buffer.from(bytes)).digest("hex")!==hash)return json({error:"Invalid chunk."},400);
-   try{await put(path,Buffer.from(bytes),{access:"private",token,addRandomSuffix:false,allowOverwrite:false,contentType:"application/octet-stream"})}catch(e){try{const existing=await head(path,{token});if(existing.size!==bytes.byteLength)throw e}catch{throw e}}
+   try{await put(path,Buffer.from(bytes),{access:"private",...auth,addRandomSuffix:false,allowOverwrite:false,contentType:"application/octet-stream"})}catch(e){try{const existing=await head(path,{...auth});if(existing.size!==bytes.byteLength)throw e}catch{throw e}}
    return json({ok:true});
   }
  }
@@ -41,7 +41,7 @@ async function handle(r:Request){
   if(Number(r.headers.get("content-length")||0)>700000)return json({error:"Project metadata too large."},413);
   const data=await r.json(),base=typeof data.baseVersion==="string"?data.baseVersion:null;
   if(!validId(data.syncId))return json({error:"Invalid revision."},400);
-  const path=manifestPath(id),prior=await readManifest(path,token);
+  const path=manifestPath(id),prior=await readManifest(path,auth);
   if(prior?.syncId===data.syncId)return json({project:prior});
   if((prior?.version||null)!==base)return json({error:"Project changed on another device. Local copy retained.",conflict:true},409);
   let m:Manifest;
@@ -50,10 +50,10 @@ async function handle(r:Request){
    if(!Array.isArray(data.chunks)||!data.chunks.length||data.chunks.length>MAX_CHUNKS||!data.chunks.every(validHash)||!Number.isSafeInteger(data.bytes)||data.bytes<1||data.bytes>CHUNK*MAX_CHUNKS||!Number.isSafeInteger(data.count)||data.count<1||data.count>1000)return json({error:"Invalid project manifest."},400);
    const thumbs=Array.isArray(data.thumbs)?data.thumbs.filter((v:unknown):v is string=>typeof v==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v)&&v.length<=100000).slice(0,3):[];
    m={id,name:String(data.name||"Untitled project").slice(0,120),modified:Date.now(),count:data.count,ratio:typeof data.ratio==="number"&&Number.isFinite(data.ratio)?Math.max(.01,Math.min(100,data.ratio)):1,thumbs,chunks:data.chunks,bytes:data.bytes,syncId:data.syncId};
-   const missing=[...new Set<string>(m.chunks)].filter(v=>!prior?.chunks.includes(v));for(let i=0;i<missing.length;i+=12)await Promise.all(missing.slice(i,i+12).map(v=>head(chunkPath(id,v),{token})));
+   const missing=[...new Set<string>(m.chunks)].filter(v=>!prior?.chunks.includes(v));for(let i=0;i<missing.length;i+=12)await Promise.all(missing.slice(i,i+12).map(v=>head(chunkPath(id,v),{...auth})));
   }
-  try{const out=await put(path,JSON.stringify(m),{access:"private",token,addRandomSuffix:false,allowOverwrite:!!prior,...(prior?{ifMatch:prior.version}:{}),contentType:"application/json",cacheControlMaxAge:60});return json({project:{...m,version:out.etag}})}
-  catch(e){if(e instanceof BlobPreconditionFailedError||(!prior&&await readManifest(path,token)))return json({error:"Project changed on another device. Local copy retained.",conflict:true},409);throw e}
+  try{const out=await put(path,JSON.stringify(m),{access:"private",...auth,addRandomSuffix:false,allowOverwrite:!!prior,...(prior?{ifMatch:prior.version}:{}),contentType:"application/json",cacheControlMaxAge:60});return json({project:{...m,version:out.etag}})}
+  catch(e){if(e instanceof BlobPreconditionFailedError||(!prior&&await readManifest(path,auth)))return json({error:"Project changed on another device. Local copy retained.",conflict:true},409);throw e}
  }
  return json({error:"Invalid request."},400);
  }catch(e){console.warn("Darkroom cloud:",e instanceof Error?e.name:"Unknown error");return json({error:"Cloud operation failed. Local project data is retained."},502)}
