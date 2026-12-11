@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { get, put, list, head, BlobPreconditionFailedError } from "@vercel/blob";
+import { get, put, list, head, BlobPreconditionFailedError } from "@vercel/blob-darkroom";
 import { authorized } from "../../../../lib/darkroom-auth";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
